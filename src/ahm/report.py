@@ -20,8 +20,12 @@ METHOD_LABELS = {
     "score_gbm": "Gradient boosting (LOSO)",
     "score_cnn": "1-D CNN (LOSO)",
     "score_ens": "GBM + CNN ensemble (LOSO)",
+    "score_lgbm": "LightGBM (LOSO)",
+    "score_resnet": "ResNet-1D (LOSO)",
+    "score_lgbm_resnet": "LightGBM + ResNet ensemble (LOSO)",
 }
-METHOD_COLORS = {"score_rule": C["resp"], "score_logreg": C["bp"], "score_gbm": C["radar"], "score_cnn": C["ecg"], "score_ens": C["heart"]}
+METHOD_COLORS = {"score_rule": C["resp"], "score_logreg": C["bp"], "score_gbm": C["radar"], "score_cnn": C["ecg"], "score_ens": C["heart"],
+                 "score_lgbm": C["accent"], "score_resnet": "#f2a600", "score_lgbm_resnet": "#ee7fac"}
 
 
 def _metrics(e: np.ndarray) -> dict:

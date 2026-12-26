@@ -2,7 +2,7 @@
 
     python run_all.py                 # assumes data already downloaded
     python run_all.py --download      # fetch the dataset first (~6 GB)
-    python run_all.py --no-cnn        # skip the GPU CNN (CPU-only machines)
+    python run_all.py --no-deep       # skip all neural networks (CPU-only machines, ~3 min)
 
 Set AHM_DATA_DIR to point at the dataset folder if it is not ./data.
 """
@@ -32,7 +32,7 @@ def step(title: str, args: list[str]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--download", action="store_true")
-    ap.add_argument("--no-cnn", action="store_true")
+    ap.add_argument("--no-deep", action="store_true", help="skip the neural networks")
     ap.add_argument("--workers", type=int, default=max(1, min(6, (os.cpu_count() or 2) - 1)))
     args = ap.parse_args()
     random.seed(SEED)
@@ -40,8 +40,12 @@ def main() -> None:
     if args.download:
         step("Download dataset", ["download_data.py"])
     step("Demodulate radar and detect ECG R-peaks", ["scripts/preprocess_all.py", "--workers", str(args.workers)])
-    step("Window table and quality scoring (LOSO)",
-         ["scripts/score_quality.py", "--rebuild"] + (["--no-cnn"] if args.no_cnn else []))
+    step("Window table, tracking and quality scoring (LOSO)",
+         ["scripts/score_quality.py", "--rebuild"] + (["--no-cnn"] if args.no_deep else []))
+    if not args.no_deep:
+        step("Deep HR estimators and ResNet quality model (LOSO, GPU)",
+             ["scripts/deep_models.py", "--runs", "resnet:hr", "simple:hr", "transformer:hr", "inception:hr",
+              "resnet:quality"])
     step("Tables and figures", ["scripts/make_report.py"])
     step("Blood-pressure exploration", ["scripts/bp_exploration.py"])
     print("\nDone. See results/figures and results/tables.")

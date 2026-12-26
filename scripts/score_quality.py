@@ -38,7 +38,7 @@ def main() -> None:
     print(f"{len(v)} reference-valid windows, {v.subject.nunique()} subjects, {y.mean():.1%} good")
 
     v["score_rule"] = rule_sqi(v)
-    for name in ("logreg", "gbm"):
+    for name in ("logreg", "gbm", "lgbm"):
         t = time.time()
         v[f"score_{name}"] = loso_predict(v, name)
         print(f"{name}: LOSO AUC {roc_auc_score(y, v[f'score_{name}']):.3f} ({time.time() - t:.0f} s)")
