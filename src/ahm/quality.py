@@ -13,6 +13,10 @@ quality score can be used in a genuinely contactless setting:
 ``heart_kurtosis``   kurtosis of the heartbeat-band signal (spiky = artefact)
 ``spec_peak_agree``  |spectral HR - peak-count HR| (bpm)
 ``temporal_dev``     |HR - median HR of the neighbouring windows| (bpm)
+``sub_ratio``        power at half the detected rate / power at the rate (wide band):
+                     high when the estimate has locked onto the 2nd harmonic
+``harm2_ratio``      power at twice the detected rate / power at the rate
+``low_heart_ratio``  power in 0.55-0.8 Hz / power in the heart band (very slow hearts)
 """
 
 from __future__ import annotations
@@ -26,11 +30,27 @@ from .radar_hr import peak_hr, spectral_hr, spectrum
 FEATURES = [
     "peak_prominence", "peak_fraction", "second_peak_ratio", "spec_entropy",
     "resp_harmonic_dist", "jump_score", "disp_range_mm", "heart_kurtosis",
-    "spec_peak_agree", "temporal_dev",
+    "spec_peak_agree", "temporal_dev", "sub_ratio", "harm2_ratio", "low_heart_ratio",
 ]
 
+WIDE_BAND = (0.4, 3.5)
 
-def window_features(disp: np.ndarray, heart: np.ndarray, resp: np.ndarray, fs: float) -> dict:
+
+def _harmonic_features(wide: np.ndarray, fs: float, f_peak: float) -> dict:
+    f, p = spectrum(wide, fs)
+
+    def pw(fc: float, bw: float = 0.06) -> float:
+        m = np.abs(f - fc) <= bw
+        return float(p[m].max()) if m.any() else 0.0
+
+    ppk = pw(f_peak) + 1e-30
+    hb = (f >= 0.8) & (f <= 3.0)
+    return {"sub_ratio": pw(f_peak / 2) / ppk, "harm2_ratio": pw(2 * f_peak) / ppk,
+            "low_heart_ratio": float(p[(f > 0.55) & (f < 0.8)].sum() / (p[hb].sum() + 1e-30))}
+
+
+def window_features(disp: np.ndarray, heart: np.ndarray, resp: np.ndarray, fs: float,
+                    wide: np.ndarray | None = None) -> dict:
     f, p = spectrum(heart, fs)
     m = (f >= HEART_BAND[0]) & (f <= HEART_BAND[1])
     fb, pb = f[m], p[m]
@@ -47,7 +67,8 @@ def window_features(disp: np.ndarray, heart: np.ndarray, resp: np.ndarray, fs: f
     harmonics = fr * np.arange(2, 12)
 
     step = np.abs(np.diff(disp))
-    return {
+    harm = _harmonic_features(wide, fs, hr_spec / 60.0) if wide is not None else {}
+    out = {
         "hr_spectral": hr_spec,
         "hr_peaks": hr_peak,
         "resp_rate": 60.0 * fr,
@@ -61,6 +82,8 @@ def window_features(disp: np.ndarray, heart: np.ndarray, resp: np.ndarray, fs: f
         "heart_kurtosis": float(stats.kurtosis(heart)),
         "spec_peak_agree": float(abs(hr_spec - hr_peak)) if np.isfinite(hr_peak) else 60.0,
     }
+    out.update(harm)
+    return out
 
 
 def add_temporal_deviation(hr: np.ndarray, half_width: int = 5) -> np.ndarray:
