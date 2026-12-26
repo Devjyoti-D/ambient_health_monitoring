@@ -1,0 +1,7 @@
+scenario,recordings,median_r_radar,frac_negative_radar,median_r_fingerPAT,median_r_RR,median_rpat_ms,median_sbp_range
+Resting,19,0.13,0.421,-0.241,-0.101,146.32,16.241
+Valsalva,27,0.053,0.444,-0.325,-0.04,155.584,26.698
+Apnea,23,-0.085,0.609,-0.086,-0.09,152.376,21.496
+TiltUp,27,-0.154,0.667,-0.336,-0.032,174.037,21.381
+TiltDown,27,0.061,0.407,-0.215,0.078,144.413,20.601
+All,123,-0.028,0.512,-0.232,-0.047,156.438,21.058

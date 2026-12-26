@@ -1,0 +1,3 @@
+comparison,subjects,median_diff_ms,iqr_low,iqr_high,frac_longer,wilcoxon_p
+TiltUp - Resting,27,21.9314,1.5237,35.6825,0.7407,0.0491
+TiltUp - TiltDown,27,23.8511,7.8116,50.4468,0.7778,0.0089
