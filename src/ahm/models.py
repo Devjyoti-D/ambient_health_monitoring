@@ -50,7 +50,8 @@ def make_model(name: str, **params):
     if name == "catboost":
         from catboost import CatBoostClassifier
 
-        p = dict(iterations=600, learning_rate=0.05, depth=6, random_seed=SEED, verbose=0, thread_count=8)
+        p = dict(iterations=600, learning_rate=0.05, depth=6, random_seed=SEED, verbose=0, thread_count=8,
+                 allow_writing_files=False)
         p.update(params)
         return CatBoostClassifier(**p)
     raise ValueError(name)

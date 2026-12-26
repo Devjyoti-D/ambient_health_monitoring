@@ -171,75 +171,127 @@ def decode_hr(prob: np.ndarray, half: int = 3) -> tuple[np.ndarray, np.ndarray]:
     return hr, prob.max(1)
 
 
+def _fit_predict(Xg, Yg, Fg, tr, te, task: str, arch: str, epochs: int, batch: int, lr: float,
+                 weight_decay: float) -> np.ndarray:
+    """Train one network on rows ``tr`` and return predictions for rows ``te`` (torch index tensors)."""
+    import torch
+    import torch.nn as nn
+
+    dev = Xg.device.type
+    n_out = 1 if task == "quality" else len(HR_BINS)
+    torch.manual_seed(SEED)
+    rng = np.random.default_rng(SEED)
+    F = None
+    if Fg is not None:  # standardise features with training-fold statistics only
+        mu, sd = Fg[tr].mean(0), Fg[tr].std(0) + 1e-6
+        F = (Fg - mu) / sd
+    net = build(arch, n_out, 0 if Fg is None else Fg.shape[1]).to(dev)
+    opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
+    steps = epochs * int(np.ceil(len(tr) / batch))
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps)
+    if task == "quality":
+        pw = (1 - Yg[tr].mean()) / Yg[tr].mean()
+        lossf = nn.BCEWithLogitsLoss(pos_weight=pw)
+    scaler = torch.amp.GradScaler(enabled=dev == "cuda")
+    for _ in range(epochs):
+        net.train()
+        perm = tr[torch.from_numpy(rng.permutation(len(tr))).to(dev)]
+        for i in range(0, len(perm), batch):
+            b = perm[i:i + batch]
+            xb = Xg[b] * (-1.0 if rng.random() < 0.5 else 1.0)  # demodulation sign is arbitrary
+            with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=dev == "cuda"):
+                z = net(xb, F[b] if F is not None else None)
+            if task == "quality":
+                loss = lossf(z.float().squeeze(1), Yg[b])
+            else:
+                loss = -(Yg[b] * torch.log_softmax(z.float(), 1)).sum(1).mean()
+            opt.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
+            sched.step()
+    net.eval()
+    with torch.no_grad():
+        preds = []
+        for sign in (1.0, -1.0):  # sign-flip test-time augmentation
+            zs = []
+            for i in range(0, len(te), 1024):
+                b = te[i:i + 1024]
+                with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=dev == "cuda"):
+                    zs.append(net(sign * Xg[b], F[b] if F is not None else None).float())
+            z = torch.cat(zs)
+            preds.append(torch.sigmoid(z).squeeze(1) if task == "quality" else torch.softmax(z, 1))
+        return (0.5 * (preds[0] + preds[1])).cpu().numpy()
+
+
+def _to_device(X, y, task, feats):
+    import torch
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    Xg = torch.from_numpy(X).to(dev)
+    Yg = torch.from_numpy(y.astype(np.float32) if task == "quality" else _soft_labels(y)).to(dev)
+    Fg = torch.from_numpy(feats.astype(np.float32)).to(dev) if feats is not None else None
+    return Xg, Yg, Fg
+
+
 def loso_train(X: np.ndarray, groups: np.ndarray, task: str, arch: str, y: np.ndarray,
                feats: np.ndarray | None = None, epochs: int = 15, batch: int = 256, lr: float = 2e-3,
                weight_decay: float = 1e-2, verbose: bool = True) -> np.ndarray:
     """Returns out-of-subject P(good) for task 'quality', or (n, n_bins) probabilities for 'hr'."""
     import torch
-    import torch.nn as nn
 
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-    n_out = 1 if task == "quality" else len(HR_BINS)
-    Xg = torch.from_numpy(X).to(dev)
-    if task == "quality":
-        Yg = torch.from_numpy(y.astype(np.float32)).to(dev)
-    else:
-        Yg = torch.from_numpy(_soft_labels(y)).to(dev)
-    Fg = None
-    if feats is not None:
-        Fg = torch.from_numpy(feats.astype(np.float32)).to(dev)
-    out = np.full((len(X),) if task == "quality" else (len(X), n_out), np.nan, np.float32)
+    Xg, Yg, Fg = _to_device(X, y, task, feats)
+    out = np.full((len(X),) if task == "quality" else (len(X), len(HR_BINS)), np.nan, np.float32)
     subjects = np.unique(groups)
     t_start = time.time()
     for k, s in enumerate(subjects):
-        torch.manual_seed(SEED)
-        rng = np.random.default_rng(SEED)
-        tr = torch.from_numpy(np.flatnonzero(groups != s)).to(dev)
-        te = torch.from_numpy(np.flatnonzero(groups == s)).to(dev)
-        if Fg is not None:  # standardise features with training-fold statistics only
-            mu, sd = Fg[tr].mean(0), Fg[tr].std(0) + 1e-6
-            F = (Fg - mu) / sd
-        net = build(arch, n_out, 0 if Fg is None else Fg.shape[1]).to(dev)
-        opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
-        steps = epochs * int(np.ceil(len(tr) / batch))
-        sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps)
-        if task == "quality":
-            pw = (1 - Yg[tr].mean()) / Yg[tr].mean()
-            lossf = nn.BCEWithLogitsLoss(pos_weight=pw)
-        scaler = torch.amp.GradScaler(enabled=dev == "cuda")
-        for _ in range(epochs):
-            net.train()
-            perm = tr[torch.from_numpy(rng.permutation(len(tr))).to(dev)]
-            for i in range(0, len(perm), batch):
-                b = perm[i:i + batch]
-                xb = Xg[b] * (-1.0 if rng.random() < 0.5 else 1.0)  # demodulation sign is arbitrary
-                with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=dev == "cuda"):
-                    z = net(xb, F[b] if Fg is not None else None)
-                if task == "quality":
-                    loss = lossf(z.float().squeeze(1), Yg[b])
-                else:
-                    loss = -(Yg[b] * torch.log_softmax(z.float(), 1)).sum(1).mean()
-                opt.zero_grad(set_to_none=True)
-                scaler.scale(loss).backward()
-                scaler.step(opt)
-                scaler.update()
-                sched.step()
-        net.eval()
-        with torch.no_grad():
-            preds = []
-            for sign in (1.0, -1.0):  # sign-flip test-time augmentation
-                zs = []
-                for i in range(0, len(te), 1024):
-                    b = te[i:i + 1024]
-                    with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=dev == "cuda"):
-                        zs.append(net(sign * Xg[b], F[b] if Fg is not None else None).float())
-                z = torch.cat(zs)
-                preds.append(torch.sigmoid(z).squeeze(1) if task == "quality" else torch.softmax(z, 1))
-            out[te.cpu().numpy()] = (0.5 * (preds[0] + preds[1])).cpu().numpy()
+        tr = torch.from_numpy(np.flatnonzero(groups != s)).to(Xg.device)
+        te = torch.from_numpy(np.flatnonzero(groups == s)).to(Xg.device)
+        out[te.cpu().numpy()] = _fit_predict(Xg, Yg, Fg, tr, te, task, arch, epochs, batch, lr, weight_decay)
         if verbose:
             el = time.time() - t_start
             print(f"  [{arch}/{task}] fold {k + 1:2d}/{len(subjects)} {s}  "
                   f"elapsed {el / 60:.1f} min, eta {el / (k + 1) * (len(subjects) - k - 1) / 60:.1f} min", flush=True)
     return out
+
+
+def loso_train_nested(X: np.ndarray, groups: np.ndarray, y: np.ndarray, arch: str, configs: list[dict],
+                      n_inner: int = 5, batch: int = 256, verbose: bool = True) -> tuple[np.ndarray, list[dict]]:
+    """Deep HR with hyper-parameters chosen inside each outer fold.
+
+    For every held-out subject, ``n_inner`` of the remaining subjects (chosen at
+    random with a fixed seed) form an inner validation set. Each config is trained
+    on the other training subjects and scored by MAE on the inner set; the best is
+    retrained on all training subjects and predicts the held-out subject.
+    """
+    import torch
+
+    Xg, Yg, _ = _to_device(X, y, "hr", None)
+    dev = Xg.device
+    out = np.full((len(X), len(HR_BINS)), np.nan, np.float32)
+    subjects = np.unique(groups)
+    log = []
+    t_start = time.time()
+    for k, s in enumerate(subjects):
+        others = subjects[subjects != s]
+        inner = np.random.default_rng(SEED + k).choice(others, n_inner, replace=False)
+        fit_idx = torch.from_numpy(np.flatnonzero((groups != s) & ~np.isin(groups, inner))).to(dev)
+        val_idx = torch.from_numpy(np.flatnonzero(np.isin(groups, inner))).to(dev)
+        maes = []
+        for cfg in configs:
+            p = _fit_predict(Xg, Yg, None, fit_idx, val_idx, "hr", arch, cfg["epochs"], batch, cfg["lr"], cfg["weight_decay"])
+            hr, _ = decode_hr(p)
+            maes.append(float(np.mean(np.abs(hr - y[val_idx.cpu().numpy()]))))
+        best = configs[int(np.argmin(maes))]
+        tr = torch.from_numpy(np.flatnonzero(groups != s)).to(dev)
+        te = torch.from_numpy(np.flatnonzero(groups == s)).to(dev)
+        out[te.cpu().numpy()] = _fit_predict(Xg, Yg, None, tr, te, "hr", arch, best["epochs"], batch, best["lr"], best["weight_decay"])
+        log.append({"subject": s, "inner_subjects": " ".join(inner), **{f"inner_mae_{i}": m for i, m in enumerate(maes)},
+                    "chosen": int(np.argmin(maes))})
+        if verbose:
+            el = time.time() - t_start
+            print(f"  [nested {arch}] fold {k + 1:2d}/{len(subjects)} {s} inner MAE {np.round(maes, 2)} -> cfg {np.argmin(maes)}  "
+                  f"eta {el / (k + 1) * (len(subjects) - k - 1) / 60:.0f} min", flush=True)
+    return out, log
