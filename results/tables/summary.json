@@ -1,0 +1,9 @@
+{
+  "primary_method": "GBM + CNN ensemble (LOSO)",
+  "accept_threshold": 0.5,
+  "windows": 40919,
+  "subjects": 30,
+  "kept": 0.7222072875681224,
+  "mae_all": 6.351466006159647,
+  "mae_kept": 2.8428063156022727
+}

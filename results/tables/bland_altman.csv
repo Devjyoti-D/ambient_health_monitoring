@@ -1,0 +1,3 @@
+n,bias,median_diff,sd,loa_low,loa_high,p2.5,p97.5,set
+40919,0.347,-0.067,13.675,-26.455,27.15,-30.416,45.019,All reference-valid windows
+29552,0.469,-0.025,7.528,-14.286,15.224,-8.856,12.394,Quality-accepted windows

@@ -55,6 +55,8 @@ def loso_cnn(X: np.ndarray, y: np.ndarray, groups: np.ndarray, epochs: int = 12,
     import torch.nn as nn
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.backends.cudnn.deterministic = True  # reproducible convolutions
+    torch.backends.cudnn.benchmark = False
     out = np.full(len(y), np.nan)
     Xt = torch.from_numpy(X)
     yt = torch.from_numpy(y.astype(np.float32))

@@ -50,6 +50,9 @@ def main() -> None:
         print(f"window tensor {X.shape} ({time.time() - t:.0f} s)")
         v["score_cnn"] = loso_cnn(X, y, v["subject"].to_numpy())
         print(f"cnn: LOSO AUC {roc_auc_score(y, v['score_cnn']):.3f} ({time.time() - t:.0f} s)")
+        # Simple unweighted average of two out-of-subject probabilities: still LOSO
+        v["score_ens"] = 0.5 * (v["score_gbm"] + v["score_cnn"])
+        print(f"ensemble: LOSO AUC {roc_auc_score(y, v['score_ens']):.3f}")
     print(f"rule: AUC {roc_auc_score(y, v['score_rule']):.3f}")
     v.to_csv(cache_dir() / "window_scores.csv", index=False)
 
