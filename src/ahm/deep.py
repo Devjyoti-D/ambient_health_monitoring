@@ -21,7 +21,9 @@ Channels, each z-scored within the window: heartbeat band (0.8-3 Hz), wide band
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -236,10 +238,23 @@ def _to_device(X, y, task, feats):
     return Xg, Yg, Fg
 
 
+def _fold_file(ckpt_dir: Path | None, subject) -> Path | None:
+    if ckpt_dir is None:
+        return None
+    ckpt_dir = Path(ckpt_dir)
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    return ckpt_dir / f"{subject}.npy"
+
+
 def loso_train(X: np.ndarray, groups: np.ndarray, task: str, arch: str, y: np.ndarray,
                feats: np.ndarray | None = None, epochs: int = 15, batch: int = 256, lr: float = 2e-3,
-               weight_decay: float = 1e-2, verbose: bool = True) -> np.ndarray:
-    """Returns out-of-subject P(good) for task 'quality', or (n, n_bins) probabilities for 'hr'."""
+               weight_decay: float = 1e-2, verbose: bool = True, ckpt_dir: Path | None = None) -> np.ndarray:
+    """Returns out-of-subject P(good) for task 'quality', or (n, n_bins) probabilities for 'hr'.
+
+    With ``ckpt_dir`` each finished fold is saved there and reused on a re-run, so an
+    interrupted job resumes where it stopped. Every fold re-seeds itself, so resumed
+    results are identical to an uninterrupted run.
+    """
     import torch
 
     Xg, Yg, Fg = _to_device(X, y, task, feats)
@@ -249,7 +264,13 @@ def loso_train(X: np.ndarray, groups: np.ndarray, task: str, arch: str, y: np.nd
     for k, s in enumerate(subjects):
         tr = torch.from_numpy(np.flatnonzero(groups != s)).to(Xg.device)
         te = torch.from_numpy(np.flatnonzero(groups == s)).to(Xg.device)
+        f = _fold_file(ckpt_dir, s)
+        if f is not None and f.exists():
+            out[te.cpu().numpy()] = np.load(f)
+            continue
         out[te.cpu().numpy()] = _fit_predict(Xg, Yg, Fg, tr, te, task, arch, epochs, batch, lr, weight_decay)
+        if f is not None:
+            np.save(f, out[te.cpu().numpy()])
         if verbose:
             el = time.time() - t_start
             print(f"  [{arch}/{task}] fold {k + 1:2d}/{len(subjects)} {s}  "
@@ -258,7 +279,8 @@ def loso_train(X: np.ndarray, groups: np.ndarray, task: str, arch: str, y: np.nd
 
 
 def loso_train_nested(X: np.ndarray, groups: np.ndarray, y: np.ndarray, arch: str, configs: list[dict],
-                      n_inner: int = 5, batch: int = 256, verbose: bool = True) -> tuple[np.ndarray, list[dict]]:
+                      n_inner: int = 5, batch: int = 256, verbose: bool = True,
+                      ckpt_dir: Path | None = None) -> tuple[np.ndarray, list[dict]]:
     """Deep HR with hyper-parameters chosen inside each outer fold.
 
     For every held-out subject, ``n_inner`` of the remaining subjects (chosen at
@@ -277,6 +299,11 @@ def loso_train_nested(X: np.ndarray, groups: np.ndarray, y: np.ndarray, arch: st
     for k, s in enumerate(subjects):
         others = subjects[subjects != s]
         inner = np.random.default_rng(SEED + k).choice(others, n_inner, replace=False)
+        f = _fold_file(ckpt_dir, s)
+        if f is not None and f.exists():
+            out[groups == s] = np.load(f)
+            log.append(json.loads(f.with_suffix(".json").read_text()))
+            continue
         fit_idx = torch.from_numpy(np.flatnonzero((groups != s) & ~np.isin(groups, inner))).to(dev)
         val_idx = torch.from_numpy(np.flatnonzero(np.isin(groups, inner))).to(dev)
         maes = []
@@ -288,8 +315,11 @@ def loso_train_nested(X: np.ndarray, groups: np.ndarray, y: np.ndarray, arch: st
         tr = torch.from_numpy(np.flatnonzero(groups != s)).to(dev)
         te = torch.from_numpy(np.flatnonzero(groups == s)).to(dev)
         out[te.cpu().numpy()] = _fit_predict(Xg, Yg, None, tr, te, "hr", arch, best["epochs"], batch, best["lr"], best["weight_decay"])
-        log.append({"subject": s, "inner_subjects": " ".join(inner), **{f"inner_mae_{i}": m for i, m in enumerate(maes)},
+        log.append({"subject": str(s), "inner_subjects": " ".join(inner), **{f"inner_mae_{i}": m for i, m in enumerate(maes)},
                     "chosen": int(np.argmin(maes))})
+        if f is not None:
+            np.save(f, out[te.cpu().numpy()])
+            f.with_suffix(".json").write_text(json.dumps(log[-1]))
         if verbose:
             el = time.time() - t_start
             print(f"  [nested {arch}] fold {k + 1:2d}/{len(subjects)} {s} inner MAE {np.round(maes, 2)} -> cfg {np.argmin(maes)}  "

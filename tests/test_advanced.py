@@ -63,3 +63,20 @@ def test_label_free_threshold_uses_other_subjects_only():
     acc = label_free_accept(v, "conf", reject=0.2)
     # B's threshold comes from A (high) -> all of B rejected; A's from B (0.1) -> all of A kept
     assert acc[:5].all() and not acc[5:].any()
+
+
+def test_loso_checkpoint_resume_matches_uninterrupted_run(tmp_path):
+    pytest.importorskip("torch")
+    from ahm.deep import loso_train
+
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((90, 3, 1000)).astype(np.float32)
+    groups = np.repeat(np.array(["A", "B", "C"]), 30)
+    y = rng.uniform(55, 100, 90)
+    kw = dict(task="hr", arch="simple", y=y, epochs=1, batch=32, verbose=False)
+    full = loso_train(X, groups, **kw)
+    ck = tmp_path / "folds"
+    loso_train(X, groups, ckpt_dir=ck, **kw)
+    (ck / "B.npy").unlink()  # simulate an interrupted job: one fold missing
+    resumed = loso_train(X, groups, ckpt_dir=ck, **kw)
+    np.testing.assert_array_equal(full, resumed)

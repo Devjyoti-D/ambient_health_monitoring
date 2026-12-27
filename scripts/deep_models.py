@@ -60,7 +60,8 @@ def main() -> None:
             out = loso_train(X, g, task, arch, y, F if arch == "hybrid" else None, epochs=1)
             print(f"SMOKE {run}: {time.time() - t:.0f} s for 1 fold x 1 epoch on {len(v)} windows")
             continue
-        out = loso_train(X, groups, task, arch, y, F if arch == "hybrid" else None, epochs=args.epochs)
+        out = loso_train(X, groups, task, arch, y, F if arch == "hybrid" else None, epochs=args.epochs,
+                         ckpt_dir=cache_dir() / "folds" / f"{arch}_{task}_e{args.epochs}")
         np.save(cache_dir() / f"deep_{arch}_{task}.npy", out)
         print(f"DONE {run} in {(time.time() - t) / 60:.1f} min", flush=True)
 

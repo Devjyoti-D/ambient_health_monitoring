@@ -33,7 +33,8 @@ def main() -> None:
     v = pd.read_csv(cache_dir() / "windows.csv")
     v = v[v["ref_ok"]].reset_index(drop=True)
     X = np.load(cache_dir() / "X3.npy")
-    out, log = loso_train_nested(X, v["subject"].to_numpy(), v["hr_ecg"].to_numpy(), "resnet", CONFIGS)
+    out, log = loso_train_nested(X, v["subject"].to_numpy(), v["hr_ecg"].to_numpy(), "resnet", CONFIGS,
+                                 ckpt_dir=cache_dir() / "folds" / "resnet_hr_nested")
     np.save(cache_dir() / "deep_resnet_hr_nested.npy", out)
     tab = ROOT / "results" / "tables"
     tab.mkdir(parents=True, exist_ok=True)
