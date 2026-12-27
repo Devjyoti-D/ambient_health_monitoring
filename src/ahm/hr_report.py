@@ -45,6 +45,10 @@ def add_deep_estimates(v: pd.DataFrame) -> list[str]:
             v[f"hr_deep_{a}"], v[f"conf_deep_{a}"] = decode_hr(probs[a])
     if len(probs) > 1:
         v["hr_deep_ens"], v["conf_deep_ens"] = decode_hr(np.mean(list(probs.values()), axis=0))
+    # nested-tuned ResNet (scripts/tune_deep_hr.py): reported alongside, not part of the ensemble
+    f = cache_dir() / "deep_resnet_hr_nested.npy"
+    if f.exists():
+        v["hr_deep_resnet_nested"], v["conf_deep_resnet_nested"] = decode_hr(np.load(f).astype(np.float64))
     return list(probs)
 
 

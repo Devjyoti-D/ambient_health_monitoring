@@ -65,7 +65,10 @@ def main() -> None:
         est[f"{hr_report.DEEP_LABELS[a]} HR (own confidence)"] = (f"hr_deep_{a}", f"conf_deep_{a}")
     if "hr_deep_ens" in v:
         est["Deep ensemble HR (own confidence)"] = ("hr_deep_ens", "conf_deep_ens")
-    et = hr_report.estimator_table(v, est)
+    est_table = dict(est)
+    if "hr_deep_resnet_nested" in v:
+        est_table["ResNet-1D HR, nested-tuned (own confidence)"] = ("hr_deep_resnet_nested", "conf_deep_resnet_nested")
+    et = hr_report.estimator_table(v, est_table)
     et.round(3).to_csv(tab_dir / "hr_estimators.csv", index=False)
     hr_report.fig_estimators(v, est, fig_dir / "09_hr_estimators.png")
 
