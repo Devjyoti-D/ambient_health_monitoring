@@ -466,29 +466,18 @@ results/tables/           all tables as CSV, plus summary.json (committed)
 
 ## Future work
 
-### 1. Contactless PEP from radar, checked against ICG (recommended next step)
+### 1. Contactless PEP from radar, checked against ICG :-
 
 The BP experiment above suggests the radar delay is really measuring the pre-ejection period (PEP), not blood pressure. That's worth testing properly.
 
 - The dataset also has **impedance cardiography (ICG)**, a standard reference for PEP. I loaded it but never used it.
 - **The test:** get PEP from the ICG and compare it with the radar delay on unseen people. Then check that it changes the way it should across the five scenarios (tilt up being the big one).
-- **What would be new:** a contactless measure of how hard the heart is working, validated against an accepted reference on this dataset. Radar-based PEP has been studied much less than radar heart rate.
-- **Effort:** about a day, mostly CPU. It reuses the beat-timing code already in `ptt.py`.
+- **This would prove that:** a contactless measure of how hard the heart is working, validated against an accepted reference on this dataset. Radar-based PEP has been studied much less than radar heart rate.
 
 **What I've already checked:**
 
 - **ICG is in all 135 recordings** at 1000 samples per second, recorded by the same monitor as the ECG and BP, so the signals are already time-aligned.
-- **The monitor's own beat-by-beat parameter field is empty.** So I'll have to detect the aortic-valve timing (the ICG "B-point") myself. That's a standard procedure, but it's the fiddliest part.
-
-**Estimate:**
-
-| Step | What happens | Time |
-|---|---|---|
-| 1. Feasibility check | Detect the aortic-valve opening in the ICG on each beat to get the reference PEP. Match it beat by beat to the radar delay, then check the correlation and how it changes across the scenarios. | 1–1.5 h |
-| Decision point | If radar matches ICG well, go on. If not, add a short write-up to the BP section and stop there. | – |
-| 2. Full experiment | Quality control of ICG beats; agreement on unseen people (error, Bland–Altman); per-scenario and per-person results; figure and table | 2–2.5 h |
-| 3. Make it part of the project | Add the script to `run_all.py`, add tests, rerun the CPU part from a fresh clone (no deep-model retraining needed), commit | ~1 h |
-| **Total** | | **~1.5 h if it doesn't work, ~4.5–5 h if it does** |
+- **The monitor's own beat-by-beat parameter field is empty.** So I will have to detect the aortic-valve timing (the ICG "B-point") myself. 
 
 Risks: ICG signals are sometimes noisy, so some beats or recordings will need to be thrown out. The radar delay may also only partly match PEP, since the radar sees the whole chest moving and not just the valve. Either outcome is worth writing up.
 
