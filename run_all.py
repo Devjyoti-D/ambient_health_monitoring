@@ -2,7 +2,8 @@
 
     python run_all.py                 # assumes data already downloaded
     python run_all.py --download      # fetch the dataset first (~6 GB)
-    python run_all.py --no-deep       # skip all neural networks (CPU-only machines, ~3 min)
+    python run_all.py --no-deep       # skip all neural networks (CPU-only machines, ~15 min)
+    python run_all.py --tune          # also run nested tuning of the ResNet HR model (~3 h extra on GPU)
 
 Set AHM_DATA_DIR to point at the dataset folder if it is not ./data.
 """
@@ -33,6 +34,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--no-deep", action="store_true", help="skip the neural networks")
+    ap.add_argument("--tune", action="store_true", help="also run nested tuning of the ResNet HR model")
     ap.add_argument("--workers", type=int, default=max(1, min(6, (os.cpu_count() or 2) - 1)))
     args = ap.parse_args()
     random.seed(SEED)
@@ -46,6 +48,8 @@ def main() -> None:
         step("Deep HR estimators and ResNet quality model (LOSO, GPU)",
              ["scripts/deep_models.py", "--runs", "resnet:hr", "simple:hr", "transformer:hr", "inception:hr",
               "resnet:quality"])
+        if args.tune:
+            step("Nested hyper-parameter tuning of the ResNet HR model (LOSO, GPU)", ["scripts/tune_deep_hr.py"])
     step("Tables and figures", ["scripts/make_report.py"])
     step("Blood-pressure exploration", ["scripts/bp_exploration.py"])
     print("\nDone. See results/figures and results/tables.")
