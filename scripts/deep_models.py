@@ -27,7 +27,7 @@ from ahm.pipeline import cache_dir  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", nargs="+", required=True, help="arch:task pairs")
-    ap.add_argument("--epochs", type=int, default=15)
+    ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--smoke", action="store_true", help="1 fold, 1 epoch: timing/bug check")
     args = ap.parse_args()
 
